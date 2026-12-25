@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "colibri-converter"
+version = "0.4.1"
+description = "Conversion DOCX <-> PDF, 100% hors-ligne"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business",
+]
+dependencies = [
+    "pdf2docx==0.5.8",
+    "PyMuPDF==1.24.14",
+    "python-docx==1.1.2",
+    "defusedxml==0.7.1",
+    "PySide6>=6.7,<7",
+    "reportlab==5.0.1",
+    "pillow>=10",
+    "openpyxl==3.1.5",
+    "numpy==1.26.4",   # requis par pdf2docx ; 1.26.x = série éprouvée avec PyInstaller
+]
+
+[project.optional-dependencies]
+audit = ["scikit-image>=0.24"]   # numpy est déjà une dépendance requise
+ocr = ["ocrmypdf>=16.0"]
+dev = ["pytest>=8", "ruff>=0.6", "bandit>=1.7", "pyinstaller>=6.10"]
+
+[project.scripts]
+colibri-converter = "colibri_converter.cli:main"
+
+[project.gui-scripts]
+colibri-converter-gui = "colibri_converter.gui:run"
+
+[tool.setuptools]
+packages = ["colibri_converter"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "UP", "C4"]
+ignore = ["S404", "S603"]   # subprocess : usage volontaire et encadré
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]        # assert : c'est le principe d'un test
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,128 @@
+name: Build & Release
+
+# Publication : git tag v0.1.0 && git push --tags
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Tests
+        run: python -m pytest tests/ -v --tb=short
+        timeout-minutes: 20
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: colibri-converter-windows-x64
+            archive: zip
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller==6.11.1
+
+      - name: Contrôles statiques
+        run: |
+          pip install ruff bandit
+          ruff check colibri_converter app.py
+          bandit -r colibri_converter -ll
+
+      - name: Générer les icônes
+        run: |
+          pip install pillow
+          python tools/make_icons.py
+
+      - name: Build
+        run: pyinstaller --noconfirm --clean colibri-converter.spec
+
+      - name: Vérifier l'artefact
+        shell: pwsh
+        run: |
+          # Pas de lancement de la GUI ici : le runner n'a pas de serveur
+          # d'affichage, le processus resterait bloqué et gèlerait le job.
+          if (-not (Test-Path "dist/colibri-converter.exe")) { exit 1 }
+          python -c "import colibri_converter.engine, colibri_converter.gui; print('imports OK')"
+
+      - name: Empaqueter (zip)
+        run: Compress-Archive -Path dist/colibri-converter.exe -DestinationPath ${{ matrix.artifact }}.zip
+        shell: pwsh
+
+      - name: Empreintes SHA-256
+        shell: pwsh
+        run: |
+          Get-FileHash -Algorithm SHA256 "${{ matrix.artifact }}.zip" | ForEach-Object {
+            "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)"
+          } | Out-File -Encoding utf8 "${{ matrix.artifact }}.zip.sha256"
+          Get-Content "${{ matrix.artifact }}.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.zip*
+
+  release:
+    needs: build
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            ## Installation
+
+            Aucun prérequis : la conversion est faite par le moteur intégré,
+            rien à installer à côté.
+
+            1. Téléchargez l'archive Windows, puis décompressez-la
+            2. Double-cliquez sur `colibri-converter.exe` — ou glissez directement vos fichiers sur l'icône
+
+            L'exécutable est **autonome** : un seul fichier, déplaçable où vous voulez.
+            Comptez 2 à 5 s au premier lancement, le temps de l'extraction interne.
+
+            Le fichier converti apparaît **à côté de l'original**.
+            Notice complète : [UTILISATION.md](UTILISATION.md)
+
+            Le binaire n'est **pas signé** : Windows SmartScreen affichera un
+            avertissement. Vérifiez l'empreinte SHA-256 fournie avant exécution.
+
+            Conversion 100 % locale, aucune connexion réseau.
